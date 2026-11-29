@@ -429,6 +429,34 @@ export interface StorageUsage {
   computed_at: string;
 }
 
+/** GET /api/admin/library-stats: the whole song catalog at a glance. */
+export interface LibraryStats {
+  songs: number;
+  artists: number;
+  no_artist: number;
+  added: { "30d": number; "365d": number };
+  /** Number of songs that have each thing. `chart` = any chart text; `chords` /
+   * `lyrics` = the chart has chord / lyric lines; `nothing` = no chart, tab or score. */
+  content: Record<
+    | "chart" | "chords" | "lyrics" | "lyrics_only" | "chords_only" | "tab" | "score"
+    | "background" | "original" | "lesson" | "backing_track" | "nothing",
+    number
+  >;
+  recordings: {
+    recorded_songs: number;
+    unrecorded_songs: number;
+    takes: number;
+    tracks: number;
+    untagged_tracks: number;
+    auto_tagged_tracks: number;
+  };
+  videos: { original: number; lesson: number; backing_track: number };
+  open_flags: { videos: number; tabs: number };
+  most_recorded: { id: number; name: string; artist: string; takes: number }[];
+  top_artists: { artist: string; songs: number }[];
+  bands: { id: number; name: string; songs: number; chart: number; tab: number; recorded: number }[];
+}
+
 export interface CurationRun {
   id: number;
   summary: string;
@@ -1195,6 +1223,8 @@ export const api = {
 
   adminGetStorageUsage: (refresh = false) =>
     fetchJson<StorageUsage>(`${BASE}/admin/storage${refresh ? "?refresh=true" : ""}`),
+
+  adminGetLibraryStats: () => fetchJson<LibraryStats>(`${BASE}/admin/library-stats`),
 
   adminGetCurationRuns: () => fetchJson<CurationRun[]>(`${BASE}/admin/curation-runs`),
 

@@ -3,6 +3,7 @@ import { api, isSuperAdmin } from "../api";
 import type { AdminUser, AdminGroup, Role, UsageStats, ServerHealth } from "../api";
 import BackgroundActivity from "../components/BackgroundActivity";
 import CurationHistory from "../components/CurationHistory";
+import LibraryStats from "../components/LibraryStats";
 import StorageUsage from "../components/StorageUsage";
 import FetchError from "../components/FetchError";
 import FormModal from "../components/FormModal";
@@ -47,7 +48,7 @@ function RoleHelp({ role }: { role: Role }) {
   );
 }
 
-type Tab = "users" | "groups" | "usage" | "library" | "activity" | "storage" | "health";
+type Tab = "users" | "groups" | "usage" | "catalog" | "library" | "activity" | "storage" | "health";
 
 const EVENT_LABELS: Record<string, string> = {
   login: "Logins",
@@ -382,6 +383,7 @@ function AdminPanel() {
     { key: "users", label: "Users" },
     { key: "groups", label: "Groups" },
     { key: "usage", label: "Usage" },
+    { key: "catalog", label: "Catalog" },
     { key: "library", label: "Library" },
     { key: "activity", label: "Activity" },
     { key: "storage", label: "Storage" },
@@ -669,6 +671,13 @@ function AdminPanel() {
 
             </>
           )}
+        </section>
+      )}
+
+      {/* === Song catalog stats Tab === */}
+      {tab === "catalog" && (
+        <section>
+          <LibraryStats />
         </section>
       )}
 
