@@ -913,6 +913,167 @@ class Database:
             },
         }
 
+    def get_library_stats(self) -> dict:
+        """High-level stats on the whole song catalog, for Admin → Catalog."""
+        from .tab_clean import _HEADER_RE, is_chord_line, is_staff_line
+
+        songs = self.conn.execute(
+            """SELECT s.id, s.name, s.artist, s.sheet, s.created_at,
+                      s.tab != '' AS has_tab,
+                      s.score_path IS NOT NULL AND s.score_path != '' AS has_score,
+                      s.background != '' AS has_background,
+                      s.created_at >= datetime('now', '-30 days') AS new_30d,
+                      s.created_at >= datetime('now', '-365 days') AS new_365d,
+                      (SELECT COUNT(*) FROM tracks t WHERE t.song_id = s.id) AS takes
+               FROM songs s"""
+        ).fetchall()
+        kinds = {
+            r["song_id"]: set(r["kinds"].split(","))
+            for r in self.conn.execute(
+                "SELECT song_id, GROUP_CONCAT(DISTINCT kind) AS kinds FROM song_links"
+                " GROUP BY song_id"
+            )
+        }
+
+        def sheet_parts(sheet: str) -> tuple[bool, bool]:
+            chords = lyrics = False
+            for line in sheet.split("\n"):
+                if not line.strip() or _HEADER_RE.match(line) or is_staff_line(line):
+                    continue
+                # "Verse: C | Em | Am | F" (a section's progression) is chords too
+                body = re.sub(r"^\s*[A-Za-z][\w ]{0,20}:\s*", "", line).replace("|", " ")
+                if is_chord_line(line) or (body.strip() and is_chord_line(body)):
+                    chords = True
+                elif re.search(r"[A-Za-z]{2}", line):
+                    lyrics = True
+                if chords and lyrics:
+                    break
+            return chords, lyrics
+
+        content = dict.fromkeys(
+            [
+                "chart",
+                "chords",
+                "lyrics",
+                "lyrics_only",
+                "chords_only",
+                "tab",
+                "score",
+                "background",
+                "original",
+                "lesson",
+                "backing_track",
+                "nothing",
+            ],
+            0,
+        )
+        artists: dict[str, int] = {}
+        no_artist = recorded = takes = 0
+        added = {"30d": 0, "365d": 0}
+        per_song: dict[int, dict] = {}
+        for r in songs:
+            has_chart = bool(r["sheet"].strip())
+            chords, lyrics = sheet_parts(r["sheet"]) if has_chart else (False, False)
+            vids = kinds.get(r["id"], set())
+            flags = {
+                "chart": has_chart,
+                "chords": chords,
+                "lyrics": lyrics,
+                "lyrics_only": lyrics and not chords,
+                "chords_only": chords and not lyrics,
+                "tab": bool(r["has_tab"]),
+                "score": bool(r["has_score"]),
+                "background": bool(r["has_background"]),
+                "original": "other" in vids,
+                "lesson": "lesson" in vids,
+                "backing_track": "backing_track" in vids,
+            }
+            flags["nothing"] = not (has_chart or flags["tab"] or flags["score"])
+            for k, v in flags.items():
+                content[k] += v
+            per_song[r["id"]] = {**flags, "takes": r["takes"]}
+            artist = r["artist"].strip()
+            if artist:
+                artists[artist] = artists.get(artist, 0) + 1
+            else:
+                no_artist += 1
+            if r["takes"]:
+                recorded += 1
+                takes += r["takes"]
+            added["30d"] += bool(r["new_30d"])
+            added["365d"] += bool(r["new_365d"])
+
+        track_row = self.conn.execute(
+            """SELECT COUNT(*) AS total,
+                      SUM(t.song_id IS NULL) AS untagged,
+                      SUM(a.song_id IS NOT NULL AND a.song_id = t.song_id) AS auto_tagged
+               FROM tracks t LEFT JOIN track_auto_tags a ON a.track_id = t.id"""
+        ).fetchone()
+        video_counts = {
+            r["kind"]: r["cnt"]
+            for r in self.conn.execute("SELECT kind, COUNT(*) AS cnt FROM song_links GROUP BY kind")
+        }
+        open_video_flags = self.conn.execute(
+            "SELECT COUNT(*) FROM video_flags WHERE resolved_at IS NULL"
+        ).fetchone()[0]
+        open_tab_flags = self.conn.execute(
+            "SELECT COUNT(*) FROM tab_flags WHERE resolved_at IS NULL"
+        ).fetchone()[0]
+
+        most_recorded = sorted(
+            (r for r in songs if r["takes"]), key=lambda r: (-r["takes"], r["name"].lower())
+        )[:10]
+        top_artists = sorted(artists.items(), key=lambda a: (-a[1], a[0].lower()))[:10]
+
+        bands = []
+        group_rows = self.conn.execute("SELECT id, name FROM groups ORDER BY name").fetchall()
+        links = self.conn.execute("SELECT group_id, song_id FROM group_songs").fetchall()
+        band_songs: dict[int, list[int]] = {}
+        for link in links:
+            band_songs.setdefault(link["group_id"], []).append(link["song_id"])
+        for g in group_rows:
+            ids = [i for i in band_songs.get(g["id"], []) if i in per_song]
+            # Takes of a shared song count for every band that plays it here;
+            # "recorded" means the song has a take in any band.
+            bands.append(
+                {
+                    "id": g["id"],
+                    "name": g["name"],
+                    "songs": len(ids),
+                    "chart": sum(per_song[i]["chart"] for i in ids),
+                    "tab": sum(per_song[i]["tab"] for i in ids),
+                    "recorded": sum(1 for i in ids if per_song[i]["takes"]),
+                }
+            )
+
+        return {
+            "songs": len(songs),
+            "artists": len(artists),
+            "no_artist": no_artist,
+            "added": added,
+            "content": content,
+            "recordings": {
+                "recorded_songs": recorded,
+                "unrecorded_songs": len(songs) - recorded,
+                "takes": takes,
+                "tracks": track_row["total"] or 0,
+                "untagged_tracks": track_row["untagged"] or 0,
+                "auto_tagged_tracks": track_row["auto_tagged"] or 0,
+            },
+            "videos": {
+                "original": video_counts.get("other", 0),
+                "lesson": video_counts.get("lesson", 0),
+                "backing_track": video_counts.get("backing_track", 0),
+            },
+            "open_flags": {"videos": open_video_flags, "tabs": open_tab_flags},
+            "most_recorded": [
+                {"id": r["id"], "name": r["name"], "artist": r["artist"], "takes": r["takes"]}
+                for r in most_recorded
+            ],
+            "top_artists": [{"artist": a, "songs": n} for a, n in top_artists],
+            "bands": bands,
+        }
+
     # --- Users ---
 
     def create_user(

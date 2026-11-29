@@ -3983,6 +3983,13 @@ def admin_get_stats(request: Request):
     return db.get_activity_stats()
 
 
+@app.get("/api/admin/library-stats")
+def admin_library_stats(request: Request):
+    """High-level stats on the whole song catalog (Admin → Catalog)."""
+    _require_role(request, "superadmin")
+    return get_db().get_library_stats()
+
+
 @app.get("/api/admin/users/{user_id}/song-activity")
 def admin_get_song_activity(user_id: int, request: Request):
     """One user's per-song opened/performed timestamps, newest first (read-only)."""
