@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { PerformModeReturn } from "../hooks/usePerformMode";
 import { FONT_SIZES, SPEED_MULTIPLIERS } from "../hooks/usePerformMode";
 
@@ -17,11 +18,33 @@ export default function PerformControls({ hasSheet, perform }: Props) {
     speedIdx, setSpeedIdx,
   } = perform;
 
+  // Tapping anywhere outside the settings panel closes it, and that tap does nothing
+  // else (it doesn't start scrolling or press another control). A full-screen overlay
+  // can't do this: the header's backdrop-blur and transform make a "fixed" overlay
+  // inside it cover only the header.
+  const settingsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showSettings) return;
+    const onClick = (e: MouseEvent) => {
+      if (settingsRef.current?.contains(e.target as Node)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setShowSettings(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setShowSettings(false); };
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [showSettings, setShowSettings]);
+
   return (
     <div className="mt-1.5 flex items-center justify-center gap-x-2">
       {hasSheet && (
         <>
-          <div className="relative">
+          <div className="relative" ref={settingsRef}>
             <button
               onClick={(e) => { e.stopPropagation(); setShowSettings((v) => !v); }}
               className="relative rounded-lg px-2 py-1.5 text-gray-300 active:bg-gray-800"
@@ -35,8 +58,6 @@ export default function PerformControls({ hasSheet, perform }: Props) {
               )}
             </button>
             {showSettings && (
-              <>
-                <div className="fixed inset-0 z-10" onClick={(e) => { e.stopPropagation(); setShowSettings(false); }} />
                 <div
                   className="absolute left-0 top-full z-20 mt-2 rounded-lg border border-gray-700 bg-gray-900 p-3 shadow-lg"
                   onClick={(e) => e.stopPropagation()}
@@ -82,7 +103,6 @@ export default function PerformControls({ hasSheet, perform }: Props) {
                   </button>
                 </div>
               </div>
-              </>
             )}
           </div>
           <span className="mx-0.5 text-gray-800">|</span>
