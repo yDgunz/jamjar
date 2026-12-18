@@ -231,6 +231,33 @@ function Layout({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("mousedown", handler);
   }, [moreOpen]);
 
+  // iOS sometimes leaves position: fixed elements (the bottom tab bar, the mini player)
+  // where they were while the on-screen keyboard was up, floating mid-screen until the
+  // page is scrolled. Once the keyboard is gone, nudge the scroll position so they
+  // snap back to the bottom.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    let timer: number | undefined;
+    const settle = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const el = document.activeElement;
+        if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return;
+        const y = window.scrollY;
+        window.scrollTo(window.scrollX, y + 1);
+        window.scrollTo(window.scrollX, y);
+      }, 150);
+    };
+    vv.addEventListener("resize", settle);
+    document.addEventListener("focusout", settle);
+    return () => {
+      window.clearTimeout(timer);
+      vv.removeEventListener("resize", settle);
+      document.removeEventListener("focusout", settle);
+    };
+  }, []);
+
   const openPassword = () => { setMoreOpen(false); setPwModalOpen(true); };
 
   return (

@@ -22,6 +22,17 @@ html {
   --safe-top: env(safe-area-inset-top);
 }
 
+/* iOS zooms the page in when a field with text under 16px gets focus, and doesn't always
+   zoom back out; the fixed bottom tab bar then sits in the middle of the screen. Keep
+   form fields at 16px on phones so that never happens. */
+@media (max-width: 639px) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+}
+
 /* Tailwind v4 dropped the pointer cursor from buttons; restore it for anything clickable */
 @layer base {
   button:not(:disabled),
